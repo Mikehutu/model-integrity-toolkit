@@ -18,6 +18,14 @@ python3 -m venv ~/.venvs/wp-0.4.0 && ~/.venvs/wp-0.4.0/bin/pip install weightpro
 # classify + hash one directory (read-only)
 mit scan ~/.cache/huggingface/hub/models--org--name/snapshots/<sha>
 
+# sweep declared roots: HF snapshots, materialised copies, GGUF, filesets
+mit audit --roots ~/.cache/huggingface ~/models ~/.unsloth \
+  --store ~/.hermes/model-integrity/baseline.json \
+  --report ~/model-integrity-audit-$(hostname).md
+
+# ONNX is opt-in until triaged
+mit audit --roots ~/models --include-onnx --store … --report …
+
 # record verified digests (skips incomplete / no-weight / nested layouts)
 mit baseline ~/.cache/huggingface/hub/models--org--name/snapshots/<sha> \
   --store ~/.hermes/model-integrity/baseline.json
@@ -51,6 +59,7 @@ mit report --store ~/.hermes/model-integrity/baseline.json
 | `INCOMPLETE` | fewer shards than the index declares → digest invalid |
 | `NO_WEIGHTS` | no `.safetensors` → digest is the empty-dir constant |
 | `NESTED_LAYOUT` | weights only in subdirectories → `hash` globs top level only |
+| `NON_MODEL` | valid GGUF header declaring zero tensors (vocabulary/auxiliary file) — reported, not counted as a failure |
 
 ## Boundaries
 

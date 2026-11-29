@@ -176,7 +176,9 @@ def cmd_audit(args) -> int:
     else:
         print(markdown)
 
-    unverifiable = sum(1 for row in rows if not row["digest_valid"])
+    unverifiable = sum(
+        1 for row in rows if not row["digest_valid"] and row["status"] != "NON_MODEL"
+    )
     if args.strict and unverifiable:
         print(f"STRICT: {unverifiable} unverifiable artifact(s)", file=sys.stderr)
         return 2

@@ -117,30 +117,41 @@ def inspect_artifact(path: str, fmt: str, weightprobe: str | None = None) -> dic
 def to_markdown(host: str, rows: list[dict], recorded: int) -> str:
     by_format: dict[str, dict[str, int]] = {}
     for row in rows:
-        bucket = by_format.setdefault(row["format"], {"count": 0, "baseline": 0, "unverifiable": 0})
+        bucket = by_format.setdefault(
+            row["format"], {"count": 0, "baseline": 0, "unverifiable": 0, "non_model": 0}
+        )
         bucket["count"] += 1
-        if row["digest_valid"]:
+        if row["status"] == "NON_MODEL":
+            bucket["non_model"] += 1
+        elif row["digest_valid"]:
             bucket["baseline"] += 1
         else:
             bucket["unverifiable"] += 1
 
     total_bytes = sum(row["bytes"] for row in rows)
-    unverifiable = [row for row in rows if not row["digest_valid"]]
+    unverifiable = [
+        row for row in rows if not row["digest_valid"] and row["status"] != "NON_MODEL"
+    ]
+    non_models = [row for row in rows if row["status"] == "NON_MODEL"]
     execs = [row for row in rows if (row.get("inventory") or {}).get("has_executable")]
 
     lines = [
         f"# Model integrity audit — {host}",
         "",
         f"Artifacts: **{len(rows)}** · recorded: **{recorded}** · "
-        f"unverifiable: **{len(unverifiable)}** · bytes: **{total_bytes / 1e9:.1f} GB**",
+        f"unverifiable: **{len(unverifiable)}** · not models: **{len(non_models)}** · "
+        f"bytes: **{total_bytes / 1e9:.1f} GB**",
         "",
         "## By format",
         "",
-        "| Format | Count | Baseline | Unverifiable |",
-        "|---|---|---|---|",
+        "| Format | Count | Baseline | Unverifiable | Not models |",
+        "|---|---|---|---|---|",
     ]
     for fmt, bucket in sorted(by_format.items()):
-        lines.append(f"| {fmt} | {bucket['count']} | {bucket['baseline']} | {bucket['unverifiable']} |")
+        lines.append(
+            f"| {fmt} | {bucket['count']} | {bucket['baseline']} | "
+            f"{bucket['unverifiable']} | {bucket['non_model']} |"
+        )
 
     lines += ["", "## Unverifiable", ""]
     if unverifiable:
@@ -148,6 +159,9 @@ def to_markdown(host: str, rows: list[dict], recorded: int) -> str:
             lines.append(f"- `{row['path']}` — {row['status']}")
     else:
         lines.append("- none")
+
+    lines += ["", "## Not models (skipped)", ""]
+    lines.append(f"- {len(non_models)} artifact(s) with no tensors (vocabulary/auxiliary GGUF)")
 
     lines += ["", "## Executables flagged", ""]
     if execs:

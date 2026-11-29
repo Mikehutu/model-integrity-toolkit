@@ -39,7 +39,7 @@ class GgufTests(unittest.TestCase):
     def test_zero_tensors_is_not_a_model(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = _write_gguf(os.path.join(tmp, "m.gguf"), tensors=0)
-            self.assertEqual(gguf.inspect(path)["status"], "INCOMPLETE")
+            self.assertEqual(gguf.inspect(path)["status"], "NON_MODEL")
 
     def test_truncated_header_is_incomplete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

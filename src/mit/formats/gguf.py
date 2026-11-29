@@ -40,7 +40,12 @@ def inspect(path: str) -> dict:
         }
 
     version, tensor_count, metadata_count = struct.unpack("<IQQ", head[4:HEADER])
-    status = "BASELINE" if tensor_count > 0 else "INCOMPLETE"
+    if tensor_count == 0:
+        status = "NON_MODEL"
+        reason = "header declares zero tensors (vocabulary/auxiliary GGUF)"
+    else:
+        status = "BASELINE"
+        reason = None
     return {
         "format": "gguf", "status": status, "bytes": size,
         "proof": {
@@ -48,7 +53,7 @@ def inspect(path: str) -> dict:
             "version": version,
             "tensor_count": tensor_count,
             "metadata_count": metadata_count,
-            "reason": None if tensor_count else "header declares zero tensors",
+            "reason": reason,
         },
     }
 

@@ -6,11 +6,29 @@ import datetime as dt
 import json
 import os
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _migrate(data: dict) -> dict:
+    """v1 → v2: add the completeness proof every record should have carried."""
+    if int(data.get("version", 1)) >= SCHEMA_VERSION:
+        return data
+    for entry in data.get("entries", []):
+        entry.setdefault("format", "hf")
+        if "proof" not in entry:
+            entry["proof"] = {
+                "kind": "hf-index",
+                "weights_present": entry.get("weights_present"),
+                "weights_expected": entry.get("weights_expected"),
+                "nested": entry.get("nested"),
+            }
+        entry.setdefault("migrated_from_v1", True)
+    data["version"] = SCHEMA_VERSION
+    return data
 
 
 def load(store: str) -> dict:
@@ -20,8 +38,7 @@ def load(store: str) -> dict:
     with open(path, "r", encoding="utf-8") as handle:
         data = json.load(handle)
     data.setdefault("entries", [])
-    data.setdefault("version", SCHEMA_VERSION)
-    return data
+    return _migrate(data)
 
 
 def save(store: str, data: dict) -> str:
@@ -38,17 +55,39 @@ def save(store: str, data: dict) -> str:
 
 
 def make_entry(host: str, state, digest: str, inventory: dict) -> dict:
+    return record(
+        host=host,
+        path=state.path,
+        fmt="hf",
+        status=state.status,
+        proof={
+            "kind": "hf-index",
+            "weights_present": state.weights_present,
+            "weights_expected": state.weights_expected,
+            "nested": state.nested,
+        },
+        digest=digest,
+        bytes_=state.bytes,
+        repo=state.repo,
+        sha=state.sha,
+        inventory=inventory,
+    )
+
+
+def record(host: str, path: str, fmt: str, status: str, proof: dict, digest: str,
+           bytes_: int, repo: str | None = None, sha: str | None = None,
+           inventory: dict | None = None) -> dict:
+    inventory = inventory or {}
     return {
         "host": host,
-        "path": state.path,
-        "repo": state.repo,
-        "sha": state.sha,
+        "path": path,
+        "format": fmt,
+        "repo": repo,
+        "sha": sha,
         "digest": digest,
-        "status": state.status,
-        "weights_present": state.weights_present,
-        "weights_expected": state.weights_expected,
-        "bytes": state.bytes,
-        "nested": state.nested,
+        "status": status,
+        "proof": proof,
+        "bytes": bytes_,
         "flagged": inventory.get("n_files_flagged"),
         "has_executable": inventory.get("has_executable"),
         "findings": [
@@ -93,7 +132,15 @@ def to_markdown(data: dict) -> str:
         "|---|---|---|---|---|---|---|---|",
     ]
     for e in data["entries"]:
-        shards = f"{e.get('weights_present')}/{e.get('weights_expected') or '?'}"
+        proof = e.get("proof") or {}
+        if proof.get("kind") == "hf-index":
+            shards = f"{proof.get('weights_present')}/{proof.get('weights_expected') or '?'}"
+        elif proof.get("kind") == "fileset":
+            shards = f"{proof.get('file_count', '?')} files"
+        elif proof.get("kind") == "gguf-header":
+            shards = f"{proof.get('tensor_count', '?')} tensors"
+        else:
+            shards = proof.get("kind", "?")
         digest = (e.get("digest") or "")[:16]
         lines.append(
             f"| {e.get('host')} | {e.get('repo') or e.get('path')} | "

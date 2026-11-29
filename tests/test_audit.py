@@ -67,6 +67,18 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(found, [(d, "hf")])
             self.assertEqual(completeness.inspect(d).status, "BASELINE")
 
+    def test_symlinked_model_repo_is_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real = os.path.join(tmp, "storage", "models--o--n", "snapshots", "abc")
+            os.makedirs(real)
+            open(os.path.join(real, "model-00001-of-00001.safetensors"), "wb").close()
+            hub = os.path.join(tmp, "hub")
+            os.makedirs(hub)
+            os.symlink(os.path.join(tmp, "storage", "models--o--n"),
+                       os.path.join(hub, "models--o--n"))
+            found = list(audit.discover([hub]))
+            self.assertEqual(found, [(os.path.join(hub, "models--o--n", "snapshots", "abc"), "hf")])
+
     def test_no_exist_bookkeeping_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             d = os.path.join(tmp, "models--o--n", ".no_exist", "abc")

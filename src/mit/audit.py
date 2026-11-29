@@ -51,7 +51,13 @@ def discover(roots, include_onnx: bool = False, exclude: tuple[str, ...] = ()):
     """
     for root in roots:
         root = os.path.abspath(os.path.expanduser(root))
-        for dirpath, dirnames, filenames in os.walk(root):
+        seen: set[str] = set()
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+            real = os.path.realpath(dirpath)
+            if real in seen:
+                dirnames[:] = []
+                continue
+            seen.add(real)
             if _excluded(dirpath, exclude):
                 dirnames[:] = []
                 continue

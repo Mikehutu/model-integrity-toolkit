@@ -15,6 +15,7 @@ import os
 import socket
 import sys
 
+from . import audit as audit_mod
 from . import baseline as bl
 from . import completeness, digest
 
@@ -134,6 +135,54 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_audit(args) -> int:
+    host = _host(args.host)
+    artifacts = list(audit_mod.discover(args.roots, include_onnx=args.include_onnx,
+                                       exclude=tuple(args.exclude)))
+    data = bl.load(args.store)
+    rows = []
+    recorded = 0
+    for path, fmt in artifacts:
+        result = audit_mod.inspect_artifact(path, fmt, args.weightprobe)
+        row = {
+            "path": os.path.abspath(path),
+            "format": result["format"],
+            "status": result["status"],
+            "bytes": result["bytes"],
+            "digest": result["digest"],
+            "digest_valid": result["digest_valid"],
+            "repo": result.get("repo"),
+            "sha": result.get("sha"),
+            "inventory": result.get("inventory") or {},
+        }
+        rows.append(row)
+        if row["digest_valid"]:
+            entry = bl.record(
+                host=host, path=row["path"], fmt=row["format"], status=row["status"],
+                proof=result["proof"], digest=row["digest"], bytes_=row["bytes"],
+                repo=row["repo"], sha=row["sha"], inventory=row["inventory"],
+            )
+            bl.upsert(data, entry)
+            recorded += 1
+    bl.save(args.store, data)
+
+    markdown = audit_mod.to_markdown(host, rows, recorded)
+    if args.report:
+        with open(os.path.expanduser(args.report), "w", encoding="utf-8") as handle:
+            handle.write(markdown)
+
+    if args.json:
+        print(json.dumps({"host": host, "recorded": recorded, "rows": rows}, indent=1))
+    else:
+        print(markdown)
+
+    unverifiable = sum(1 for row in rows if not row["digest_valid"])
+    if args.strict and unverifiable:
+        print(f"STRICT: {unverifiable} unverifiable artifact(s)", file=sys.stderr)
+        return 2
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mit", description="Model integrity: completeness-aware baseline + verify")
     parser.add_argument("--weightprobe", default=None, help="path to the weightprobe binary")
@@ -162,6 +211,17 @@ def build_parser() -> argparse.ArgumentParser:
     report = sub.add_parser("report", help="markdown table of the baseline store")
     report.add_argument("--store", default="~/.hermes/model-integrity/baseline.json")
     report.set_defaults(func=cmd_report)
+
+    audit = sub.add_parser("audit", help="sweep roots, record provable artifacts, write a report")
+    audit.add_argument("--roots", nargs="+", required=True)
+    audit.add_argument("--store", default="~/.hermes/model-integrity/baseline.json")
+    audit.add_argument("--report", default=None)
+    audit.add_argument("--host", default=None)
+    audit.add_argument("--include-onnx", action="store_true")
+    audit.add_argument("--exclude", action="append", default=[])
+    audit.add_argument("--strict", action="store_true")
+    audit.add_argument("--json", action="store_true")
+    audit.set_defaults(func=cmd_audit)
     return parser
 
 

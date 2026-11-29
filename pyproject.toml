@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mit-toolkit"
+version = "0.1.0"
+description = "Completeness-aware model-integrity baseline and verify gate"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+mit = "mit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

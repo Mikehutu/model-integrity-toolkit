@@ -36,7 +36,13 @@ def _references(path: str) -> list[str]:
 
 
 def inspect(path: str) -> dict:
-    size = os.path.getsize(path)
+    try:
+        size = os.path.getsize(path)
+    except OSError as exc:
+        return {
+            "format": "onnx", "status": "INCOMPLETE", "bytes": 0,
+            "proof": {"kind": "onnx-heuristic", "reason": f"missing or unreadable: {exc}"},
+        }
     if size == 0:
         return {
             "format": "onnx", "status": "INCOMPLETE", "bytes": 0,

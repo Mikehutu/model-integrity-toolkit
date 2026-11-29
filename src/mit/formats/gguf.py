@@ -17,7 +17,13 @@ CHUNK = 8 * 1024 * 1024
 
 
 def inspect(path: str) -> dict:
-    size = os.path.getsize(path)
+    try:
+        size = os.path.getsize(path)
+    except OSError as exc:
+        return {
+            "format": "gguf", "status": "INCOMPLETE", "bytes": 0,
+            "proof": {"kind": "gguf-header", "reason": f"missing or unreadable: {exc}"},
+        }
     try:
         with open(path, "rb") as handle:
             head = handle.read(HEADER)

@@ -53,6 +53,11 @@ class GgufTests(unittest.TestCase):
                 handle.write(b"NOPE" + struct.pack("<IQQ", 3, 7, 5))
             self.assertEqual(gguf.inspect(path)["status"], "INCOMPLETE")
 
+    def test_missing_path_is_incomplete_not_a_crash(self) -> None:
+        result = gguf.inspect("/nonexistent/dangling.gguf")
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertIn("missing", result["proof"]["reason"])
+
     def test_digest_is_file_sha256(self) -> None:
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

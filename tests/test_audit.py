@@ -67,6 +67,25 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(found, [(d, "hf")])
             self.assertEqual(completeness.inspect(d).status, "BASELINE")
 
+    def test_no_exist_bookkeeping_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = os.path.join(tmp, "models--o--n", ".no_exist", "abc")
+            os.makedirs(d)
+            open(os.path.join(d, "config.json"), "w").close()
+            self.assertEqual(list(audit.discover([tmp])), [])
+
+    def test_nested_hf_layout_falls_back_to_fileset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = os.path.join(tmp, "models--o--n", "snapshots", "abc")
+            os.makedirs(os.path.join(d, "transformer"))
+            os.makedirs(os.path.join(d, "vae"))
+            open(os.path.join(d, "transformer", "m.safetensors"), "wb").close()
+            open(os.path.join(d, "vae", "m.safetensors"), "wb").close()
+            result = audit.inspect_artifact(d, "hf")
+            self.assertEqual(result["status"], "BASELINE")
+            self.assertTrue(result["digest_valid"])
+            self.assertEqual(result["proof"]["kind"], "fileset")
+
     def test_audit_records_only_provable_and_reports_all(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             _hf_snapshot(tmp, 2)

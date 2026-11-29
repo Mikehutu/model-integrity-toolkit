@@ -14,7 +14,12 @@ MODEL_FILE_EXT = {".gguf": "gguf", ".onnx": "onnx"}
 WEIGHT_EXT = {".safetensors", ".ckpt", ".bin", ".pth", ".pt"}
 
 
+HF_BOOKKEEPING = {".no_exist"}
+
+
 def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
+    if Path(path).name in HF_BOOKKEEPING:
+        return True
     return any(fnmatch.fnmatch(path, pattern) for pattern in patterns)
 
 
@@ -76,6 +81,15 @@ def inspect_artifact(path: str, fmt: str, weightprobe: str | None = None) -> dic
     """Return {format, status, proof, digest, bytes, digest_valid}."""
     if fmt == "hf":
         state = completeness.inspect(path)
+        if state.status == "NESTED_LAYOUT":
+            # Diffusers-style repos keep weights in transformer/ and vae/, which
+            # weightprobe's top-level hash cannot see. A file manifest can prove
+            # them, so fall back to the fileset adapter instead of reporting them
+            # as unverifiable.
+            result = fileset.inspect(path)
+            value = fileset.digest(path) if result["status"] == "BASELINE" else None
+            return {**result, "digest": value, "digest_valid": value is not None,
+                    "repo": state.repo, "sha": state.sha, "inventory": {}}
         value = digest.hash_dir(state.path, weightprobe)
         empty = digest.empty_digest(weightprobe)
         valid = state.verifiable and bool(value) and value != empty

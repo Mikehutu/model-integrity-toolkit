@@ -51,9 +51,16 @@ class CompletenessTests(unittest.TestCase):
             self.assertEqual(state.weights_expected, 48)
             self.assertFalse(state.verifiable)
 
-    def test_single_file_without_index_is_baseline(self) -> None:
+    def test_single_shard_without_index_infers_expected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state = completeness.inspect(_snapshot(tmp, 1, index=False))
+            self.assertEqual(state.status, completeness.BASELINE)
+            self.assertEqual(state.weights_expected, 1)
+
+    def test_single_file_without_shard_naming_stays_unknown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "model.safetensors"), "wb").close()
+            state = completeness.inspect(tmp)
             self.assertEqual(state.status, completeness.BASELINE)
             self.assertIsNone(state.weights_expected)
 

@@ -56,6 +56,17 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(list(audit.discover([tmp])), [])
             self.assertEqual(len(list(audit.discover([tmp], include_onnx=True))), 1)
 
+    def test_served_sharded_copy_is_hf(self) -> None:
+        from mit import completeness
+        with tempfile.TemporaryDirectory() as tmp:
+            d = os.path.join(tmp, "kit", "abc", "model")
+            os.makedirs(d)
+            open(os.path.join(d, "model-00001-of-00002.safetensors"), "wb").close()
+            open(os.path.join(d, "model-00002-of-00002.safetensors"), "wb").close()
+            found = list(audit.discover([tmp]))
+            self.assertEqual(found, [(d, "hf")])
+            self.assertEqual(completeness.inspect(d).status, "BASELINE")
+
     def test_audit_records_only_provable_and_reports_all(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             _hf_snapshot(tmp, 2)

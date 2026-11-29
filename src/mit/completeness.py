@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 from dataclasses import dataclass, asdict
 
 BASELINE = "BASELINE"
@@ -45,16 +46,26 @@ def _repo_and_sha(path: str) -> tuple[str | None, str | None]:
 
 
 def expected_shards(snapshot: str) -> int | None:
-    """Unique shard files declared by model.safetensors.index.json, or None."""
+    """Shard count declared by the index, else inferred from shard filenames.
+
+    A materialised serving copy often has no index file; its shard names still
+    declare the total (`model-00001-of-00039.safetensors`), so completeness can
+    be proven without trusting "the folder has weights".
+    """
     indexes = glob.glob(os.path.join(snapshot, "*.index.json"))
-    if not indexes:
-        return None
-    try:
-        with open(indexes[0], "r", encoding="utf-8") as handle:
-            weight_map = json.load(handle).get("weight_map", {})
-        return len(set(weight_map.values()))
-    except Exception:
-        return -1
+    if indexes:
+        try:
+            with open(indexes[0], "r", encoding="utf-8") as handle:
+                weight_map = json.load(handle).get("weight_map", {})
+            return len(set(weight_map.values()))
+        except Exception:
+            return -1
+    totals = set()
+    for path in glob.glob(os.path.join(snapshot, "model-*-of-*.safetensors")):
+        match = re.search(r"-of-(\d+)\.safetensors$", os.path.basename(path))
+        if match:
+            totals.add(int(match.group(1)))
+    return max(totals) if totals else None
 
 
 def inspect(snapshot: str) -> SnapshotState:

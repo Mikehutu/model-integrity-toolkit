@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 from pathlib import Path
 
 from . import completeness, digest
@@ -28,12 +29,20 @@ def _is_hf_snapshot(path: str) -> bool:
     return parts[index - 1].startswith("models--")
 
 
+def _is_hf_dir(path: str, filenames) -> bool:
+    names = [name.lower() for name in filenames]
+    if "model.safetensors.index.json" in names:
+        return True
+    return any(re.match(r"model-\d+-of-\d+\.safetensors$", name) for name in names)
+
+
 def discover(roots, include_onnx: bool = False, exclude: tuple[str, ...] = ()):
     """Yield (path, format) for every model artifact under the roots.
 
-    Rules, in order: HF snapshot dir -> one artifact, do not descend; model
-    files (.gguf/.onnx) -> one artifact each; a dir holding weight files ->
-    one fileset artifact, do not descend; anything else -> keep walking.
+    Rules, in order: HF snapshot dir -> one artifact, do not descend; a dir with
+    an HF index or shard filenames -> one HF artifact (materialised copies);
+    model files (.gguf/.onnx) -> one artifact each; a dir holding weight files
+    -> one fileset artifact, do not descend; anything else -> keep walking.
     """
     for root in roots:
         root = os.path.abspath(os.path.expanduser(root))
@@ -41,7 +50,7 @@ def discover(roots, include_onnx: bool = False, exclude: tuple[str, ...] = ()):
             if _excluded(dirpath, exclude):
                 dirnames[:] = []
                 continue
-            if _is_hf_snapshot(dirpath):
+            if _is_hf_snapshot(dirpath) or _is_hf_dir(dirpath, filenames):
                 yield dirpath, "hf"
                 dirnames[:] = []
                 continue

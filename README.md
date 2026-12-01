@@ -2,6 +2,8 @@
 
 Completeness-aware baseline and verify gate for local model stores. Stdlib-only. It proves shard completeness from the index, records a SHA-256 per weight file, and delegates structural hashing to a **pinned** `weightprobe` build.
 
+**New here?** Read [`docs/ELI5.md`](docs/ELI5.md) first — the whole thing explained in plain words, no jargon.
+
 **Why it exists.** `weightprobe hash` returns a plausible digest for a snapshot holding 2 of 48 shards, for an empty directory, and for diffusers repos whose weights sit in `transformer/`/`vae/`. A digest is therefore not a baseline. `mit` proves completeness from `model.safetensors.index.json` before it records anything, and fails closed when it cannot.
 
 **Why a structural digest is not enough.** `weightprobe hash` fingerprints layout — file names, tensor headers, offsets — not payload bytes. Flip one byte inside a `safetensors` file and the digest does not change. `mit` records a SHA-256 per weight file, so a baseline can answer *"are these the same bytes"*, and `verify` exits `1` when a single shard changed.

@@ -45,21 +45,22 @@ class BaselineV2Tests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_v1_migrates_to_v2_with_proof(self) -> None:
+    def test_v1_migrates_with_proof(self) -> None:
         data = baseline.load(self.store)
-        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["version"], baseline.SCHEMA_VERSION)
         entry = data["entries"][0]
         self.assertEqual(entry["format"], "hf")
         self.assertEqual(entry["proof"]["kind"], "hf-index")
         self.assertEqual(entry["proof"]["weights_present"], 39)
         self.assertTrue(entry["migrated_from_v1"])
+        self.assertIsNone(entry["payload"])
 
     def test_migration_is_idempotent(self) -> None:
         baseline.save(self.store, baseline.load(self.store))
         baseline.save(self.store, baseline.load(self.store))
         data = baseline.load(self.store)
         self.assertEqual(len(data["entries"]), 1)
-        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["version"], baseline.SCHEMA_VERSION)
 
     def test_v2_round_trip_preserves_proof(self) -> None:
         data = baseline.load(self.store)

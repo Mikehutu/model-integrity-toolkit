@@ -6,7 +6,7 @@ import datetime as dt
 import json
 import os
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _now() -> str:
@@ -14,8 +14,14 @@ def _now() -> str:
 
 
 def _migrate(data: dict) -> dict:
-    """v1 → v2: add the completeness proof every record should have carried."""
-    if int(data.get("version", 1)) >= SCHEMA_VERSION:
+    """Bring older stores forward.
+
+    v1 → v2: add the completeness proof every record should have carried.
+    v2 → v3: payload hashes are optional; records written before v3 keep
+    ``payload = None`` and ``verify`` falls back to the structural digest only.
+    """
+    original = int(data.get("version", 1))
+    if original >= SCHEMA_VERSION:
         return data
     for entry in data.get("entries", []):
         entry.setdefault("format", "hf")
@@ -26,7 +32,9 @@ def _migrate(data: dict) -> dict:
                 "weights_expected": entry.get("weights_expected"),
                 "nested": entry.get("nested"),
             }
-        entry.setdefault("migrated_from_v1", True)
+        entry.setdefault("payload", None)
+        if original < 2:
+            entry.setdefault("migrated_from_v1", True)
     data["version"] = SCHEMA_VERSION
     return data
 
@@ -54,7 +62,7 @@ def save(store: str, data: dict) -> str:
     return path
 
 
-def make_entry(host: str, state, digest: str, inventory: dict) -> dict:
+def make_entry(host: str, state, digest: str, inventory: dict, payload: dict | None = None) -> dict:
     return record(
         host=host,
         path=state.path,
@@ -71,12 +79,13 @@ def make_entry(host: str, state, digest: str, inventory: dict) -> dict:
         repo=state.repo,
         sha=state.sha,
         inventory=inventory,
+        payload=payload,
     )
 
 
 def record(host: str, path: str, fmt: str, status: str, proof: dict, digest: str,
            bytes_: int, repo: str | None = None, sha: str | None = None,
-           inventory: dict | None = None) -> dict:
+           inventory: dict | None = None, payload: dict | None = None) -> dict:
     inventory = inventory or {}
     return {
         "host": host,
@@ -94,6 +103,7 @@ def record(host: str, path: str, fmt: str, status: str, proof: dict, digest: str
             {"path": f.get("relative_path"), "severity": f.get("severity")}
             for f in inventory.get("findings", [])
         ],
+        "payload": payload,
         "recorded_at": _now(),
     }
 
@@ -128,8 +138,8 @@ def find(data: dict, host: str, path: str, repo: str | None, sha: str | None) ->
 
 def to_markdown(data: dict) -> str:
     lines = [
-        "| Host | Repo | SHA | Status | Shards | Digest | Exec | Recorded |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Host | Repo | SHA | Status | Shards | Digest | Payload | Exec | Recorded |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for e in data["entries"]:
         proof = e.get("proof") or {}
@@ -142,9 +152,12 @@ def to_markdown(data: dict) -> str:
         else:
             shards = proof.get("kind", "?")
         digest = (e.get("digest") or "")[:16]
+        payload = e.get("payload") or {}
+        payload_digest = (payload.get("digest") or "—")[:12]
         lines.append(
             f"| {e.get('host')} | {e.get('repo') or e.get('path')} | "
             f"{(e.get('sha') or '')[:10]} | {e.get('status')} | {shards} | "
-            f"{digest} | {e.get('has_executable')} | {(e.get('recorded_at') or '')[:10]} |"
+            f"{digest} | {payload_digest} | {e.get('has_executable')} | "
+            f"{(e.get('recorded_at') or '')[:10]} |"
         )
     return "\n".join(lines)

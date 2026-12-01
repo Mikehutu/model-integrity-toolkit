@@ -17,7 +17,7 @@ import sys
 
 from . import audit as audit_mod
 from . import baseline as bl
-from . import completeness, digest
+from . import completeness, digest, payload as payload_mod
 
 
 def _host(explicit: str | None) -> str:
@@ -30,11 +30,15 @@ def cmd_scan(args) -> int:
     empty = digest.empty_digest(args.weightprobe)
     inventory = digest.inventory(state.path, args.weightprobe)
     collision = bool(digest_value and empty and digest_value == empty)
+    payload_files = payload_mod.hash_files(state.path)
+    payload_digest = payload_mod.digest(payload_files) if payload_files else None
     payload = {
         **state.as_dict(),
         "digest": digest_value,
         "empty_digest_collision": collision,
         "digest_valid": state.verifiable and not collision,
+        "payload_digest": payload_digest,
+        "payload_files": len(payload_files),
         "flagged": inventory.get("n_files_flagged"),
         "has_executable": inventory.get("has_executable"),
         "findings": [
@@ -48,6 +52,7 @@ def cmd_scan(args) -> int:
         shards = f"{state.weights_present}/{state.weights_expected or '?'}"
         print(f"{state.status:13s} {shards:8s} {state.repo or state.path}")
         print(f"  digest:  {digest_value or 'unreadable'}{'  (EMPTY COLLISION)' if collision else ''}")
+        print(f"  payload: {payload_digest or 'none'}  ({len(payload_files)} weight files)")
         print(f"  flagged: {payload['flagged']}  executable: {payload['has_executable']}")
         for finding in payload["findings"]:
             print(f"    [{finding['severity']}] {finding['path']}")
@@ -67,7 +72,17 @@ def cmd_baseline(args) -> int:
             results.append({"path": state.path, "status": state.status, "recorded": False})
             worst = 2
             continue
-        entry = bl.make_entry(host, state, digest_value, digest.inventory(state.path, args.weightprobe))
+        payload_files = payload_mod.hash_files(state.path)
+        payload_record = {
+            "kind": "sha256-files",
+            "digest": payload_mod.digest(payload_files),
+            "files": payload_files,
+        }
+        entry = bl.make_entry(
+            host, state, digest_value,
+            digest.inventory(state.path, args.weightprobe),
+            payload=payload_record,
+        )
         action = bl.upsert(data, entry)
         results.append({"path": state.path, "status": state.status, "recorded": True, "action": action})
     bl.save(args.store, data)
@@ -103,6 +118,12 @@ def cmd_verify(args) -> int:
             print(f"UNVERIFIABLE baseline {other.status}: {args.against}", file=sys.stderr)
             return 2
         other_digest = digest.hash_dir(other.path, args.weightprobe)
+        live_payload = payload_mod.hash_files(state.path)
+        other_payload = payload_mod.hash_files(other.path)
+        payload_ok, payload_changes = payload_mod.compare(other_payload, live_payload)
+        if not payload_ok:
+            print(f"MISMATCH payload: {payload_changes}", file=sys.stderr)
+            return 1
         if args.structured:
             ok, detail = digest.verify_against_dir(state.path, other.path, args.weightprobe)
             if not ok:
@@ -125,7 +146,20 @@ def cmd_verify(args) -> int:
     if entry.get("digest") != digest_value:
         print(f"MISMATCH recorded {entry.get('digest')} != live {digest_value}", file=sys.stderr)
         return 1
-    print(f"MATCH {digest_value}  {state.path} (baseline {entry.get('recorded_at', '')[:10]})")
+    recorded_payload = entry.get("payload")
+    live_payload = payload_mod.hash_files(state.path)
+    if recorded_payload:
+        payload_ok, payload_changes = payload_mod.compare(
+            recorded_payload.get("files") or {}, live_payload
+        )
+        if not payload_ok:
+            print(f"MISMATCH payload: {payload_changes}", file=sys.stderr)
+            return 1
+        print(f"MATCH {digest_value} payload {payload_mod.digest(live_payload)[:16]}  "
+              f"{state.path} (baseline {entry.get('recorded_at', '')[:10]})")
+        return 0
+    print(f"MATCH {digest_value}  {state.path} "
+          f"(structural only: baseline {entry.get('recorded_at', '')[:10]} has no payload hashes)")
     return 0
 
 
@@ -157,10 +191,20 @@ def cmd_audit(args) -> int:
         }
         rows.append(row)
         if row["digest_valid"]:
+            payload_record = None
+            if args.payload:
+                files = payload_mod.hash_files(row["path"])
+                payload_record = {
+                    "kind": "sha256-files",
+                    "digest": payload_mod.digest(files),
+                    "files": files,
+                }
+                row["payload_digest"] = payload_record["digest"]
             entry = bl.record(
                 host=host, path=row["path"], fmt=row["format"], status=row["status"],
                 proof=result["proof"], digest=row["digest"], bytes_=row["bytes"],
                 repo=row["repo"], sha=row["sha"], inventory=row["inventory"],
+                payload=payload_record,
             )
             bl.upsert(data, entry)
             recorded += 1
@@ -220,6 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--report", default=None)
     audit.add_argument("--host", default=None)
     audit.add_argument("--include-onnx", action="store_true")
+    audit.add_argument("--payload", action="store_true",
+                       help="also hash weight bytes (SHA-256 per file); slower on large caches")
     audit.add_argument("--exclude", action="append", default=[])
     audit.add_argument("--strict", action="store_true")
     audit.add_argument("--json", action="store_true")

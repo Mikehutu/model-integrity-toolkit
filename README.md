@@ -1,8 +1,29 @@
 # model-integrity-toolkit (`mit`)
 
-Completeness-aware baseline and verify gate for local model stores. Small, stdlib-only; it delegates hashing to a **pinned** `weightprobe` build.
+Completeness-aware baseline and verify gate for local model stores. Stdlib-only. It proves shard completeness from the index, records a SHA-256 per weight file, and delegates structural hashing to a **pinned** `weightprobe` build.
 
 **Why it exists.** `weightprobe hash` returns a plausible digest for a snapshot holding 2 of 48 shards, for an empty directory, and for diffusers repos whose weights sit in `transformer/`/`vae/`. A digest is therefore not a baseline. `mit` proves completeness from `model.safetensors.index.json` before it records anything, and fails closed when it cannot.
+
+**Why a structural digest is not enough.** `weightprobe hash` fingerprints layout — file names, tensor headers, offsets — not payload bytes. Flip one byte inside a `safetensors` file and the digest does not change. `mit` records a SHA-256 per weight file, so a baseline can answer *"are these the same bytes"*, and `verify` exits `1` when a single shard changed.
+
+## Reproduce it in 60 seconds
+
+```bash
+bash repro/run_repro.sh
+```
+
+Three synthetic fixtures, no model downloads, no GPU. Measured against `weightprobe==0.4.0`:
+
+| Fixture | `weightprobe hash` | `mit scan` |
+|---|---|---|
+| 48 shards declared, 2 present | exit 0, digest `c576ee2f…` | exit 2, `INCOMPLETE 2/48` |
+| empty directory | exit 0, digest `5786c633…` | exit 2, `NO_WEIGHTS` (empty collision) |
+| weights only in `transformer/` + `vae/` | exit 0, digest `5786c633…` | exit 2, `NESTED_LAYOUT` |
+| one byte flipped after baselining | exit 0, **digest unchanged** | exit 1, `MISMATCH payload` |
+
+`5786c633…` is the empty-directory constant. A diffusers repo holding two real checkpoints hashes identically to a directory with nothing in it. The same constant was returned for every no-weight snapshot in a sweep of real HuggingFace caches on two DGX Spark hosts.
+
+The last row is the one that matters for tamper evidence: a structural digest cannot see a modified tensor, so the gate hashes the bytes itself.
 
 ## Install
 
@@ -46,7 +67,7 @@ mit report --store ~/.hermes/model-integrity/baseline.json
 | Code | Meaning |
 |---|---|
 | 0 | verified: complete snapshot, real digest, matches baseline |
-| 1 | mismatch: digest differs |
+| 1 | mismatch: structural digest differs, or a recorded weight file changed (added / removed / modified) |
 | 2 | unverifiable: incomplete, no weights, nested-only, empty-digest collision, unreadable digest, or no baseline |
 
 `2` is the important one. It is what stops a partial download from "verifying" against another partial download.
@@ -63,14 +84,15 @@ mit report --store ~/.hermes/model-integrity/baseline.json
 
 ## Boundaries
 
-- **Not a behavioural detector.** It cannot tell a poisoned-but-complete checkpoint from a clean one. Backdoors live in float values; only a trusted original plus a diff catches them. Activation scanning (`weightprobe scan`/`live-probe`) is MLX/Apple-Silicon only.
+- **Not a behavioural detector.** Payload hashes prove the bytes are unchanged *since the baseline was recorded*. They cannot tell a checkpoint that was already poisoned at baseline time from a clean one. Backdoors live in float values; only a trusted original plus a diff catches those. Activation scanning (`weightprobe scan`/`live-probe`) is MLX/Apple-Silicon only.
+- **Baselines are trust-on-first-use.** Record the baseline on the machine that pulled the weights, immediately after download, and re-run it after every `hf download`. A baseline recorded after tampering certifies the tampering.
 - **`inventory` HIGH is a signal.** Every `.py` trips it — Florence-2 and Laguna legitimately ship `trust_remote_code` code. Triage per repo.
 - **Pinned engine.** `weightprobe` 0.4.0 fixed a `sign` bug that pinned none of the weights on ONNX/GGUF layouts; manifests from older releases are worthless.
 
 ## Tests
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m pytest -q
 ```
 
 The digest engine is stubbed in tests: they assert the gate's logic (what counts as verifiable, 1 vs 2), not weightprobe's hashing. Run `mit scan` on a real directory for the integration check.

@@ -19,14 +19,20 @@ CHUNK = 4 * 1024 * 1024
 
 
 def weight_files(root: str) -> list[Path]:
-    """Every weight file under root, sorted, symlinks skipped."""
+    """Every weight file under root, sorted.
+
+    Symlinks are followed, not skipped: HuggingFace snapshots are symlinks into
+    ``../../blobs/<sha>``, so skipping them would hash nothing on a real cache.
+    Directory symlinks are not descended into (``followlinks=False``), which
+    keeps the walk cycle-safe. Broken symlinks are ignored.
+    """
     root_path = Path(os.path.expanduser(root))
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root_path, followlinks=False):
         dirnames[:] = [d for d in dirnames if d not in {".git", "__pycache__"}]
         for name in filenames:
             path = Path(dirpath) / name
-            if path.suffix.lower() in WEIGHT_SUFFIXES and path.is_file() and not path.is_symlink():
+            if path.suffix.lower() in WEIGHT_SUFFIXES and path.is_file():
                 found.append(path)
     return sorted(found)
 

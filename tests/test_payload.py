@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from mit import baseline, cli, completeness, digest, payload
@@ -79,13 +80,25 @@ class PayloadHashTests(unittest.TestCase):
             _write(os.path.join(tmp, "README.md"), b"# hi")
             self.assertEqual(list(payload.hash_files(tmp)), ["model.safetensors"])
 
-    def test_symlinks_skipped(self) -> None:
+    def test_symlinks_are_followed(self) -> None:
+        """HuggingFace snapshots are symlinks into ../../blobs; they must hash."""
         with tempfile.TemporaryDirectory() as tmp:
-            real = os.path.join(tmp, "real.safetensors")
-            _write(real)
-            link = os.path.join(tmp, "link.safetensors")
-            os.symlink(real, link)
-            self.assertEqual(list(payload.hash_files(tmp)), ["real.safetensors"])
+            blobs = os.path.join(tmp, "blobs")
+            os.makedirs(blobs)
+            blob = os.path.join(blobs, "abc123")
+            _write(blob)
+            snap = os.path.join(tmp, "snapshot")
+            os.makedirs(snap)
+            os.symlink(os.path.join("..", "blobs", "abc123"),
+                       os.path.join(snap, "model.safetensors"))
+            files = payload.hash_files(snap)
+            self.assertEqual(list(files), ["model.safetensors"])
+            self.assertEqual(files["model.safetensors"], payload.hash_file(Path(blob)))
+
+    def test_broken_symlink_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.symlink(os.path.join(tmp, "missing"), os.path.join(tmp, "gone.safetensors"))
+            self.assertEqual(payload.hash_files(tmp), {})
 
 
 class TamperGateTests(unittest.TestCase):

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="model-integrity-toolkit: Completeness-Aware Model Integrity Gate">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="280" rx="16" fill="url(#bg)"/>
+  <rect width="1200" height="4" rx="2" fill="url(#accent)"/>
+  <g transform="translate(80, 62)">
+    <rect x="8" y="8" width="128" height="140" rx="18" fill="#10b981" fill-opacity="0.12" stroke="url(#accent)" stroke-width="3"/>
+    <path d="M42 78 L64 100 L104 56" fill="none" stroke="#34d399" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="252" y="114" fill="#f8fafc" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="44" font-weight="800">model-integrity-toolkit (mit)</text>
+  <text x="254" y="152" fill="#94a3b8" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="20">Completeness-Aware Baseline &amp; Payload SHA-256 Gate for Local Model Caches</text>
+  <g transform="translate(252, 182)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="600">
+    <rect x="0" y="0" width="150" height="32" rx="16" fill="#10b981" fill-opacity="0.15" stroke="#34d399" stroke-opacity="0.5"/>
+    <text x="75" y="21" text-anchor="middle" fill="#6ee7b7">68 TESTS PASS</text>
+    <rect x="164" y="0" width="160" height="32" rx="16" fill="#0ea5e9" fill-opacity="0.15" stroke="#38bdf8" stroke-opacity="0.5"/>
+    <text x="244" y="21" text-anchor="middle" fill="#7dd3fc">STDLIB ONLY</text>
+    <rect x="338" y="0" width="214" height="32" rx="16" fill="#6366f1" fill-opacity="0.15" stroke="#818cf8" stroke-opacity="0.5"/>
+    <text x="445" y="21" text-anchor="middle" fill="#c7d2fe">HF · GGUF · ONNX · FILESET</text>
+  </g>
+</svg>

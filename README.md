@@ -1,8 +1,12 @@
+<p align="center">
+  <img src="docs/assets/hero-banner.svg" alt="model-integrity-toolkit (mit)" width="100%" />
+</p>
+
 # model-integrity-toolkit (`mit`)
 
-Completeness-aware baseline and verify gate for local model stores. Stdlib-only. It proves shard completeness from the index, records a SHA-256 per weight file, and delegates structural hashing to a **pinned** `weightprobe` build.
+> **In Plain English (ELI5):** Imagine downloading a 48-volume encyclopedia of AI model weights. Some scanners only check the table of contents—so if 46 volumes are missing or someone silently edits a page inside volume 12, they still say "looks fine!" `mit` checks that **every single volume is actually present** and hashes the **actual bytes** of every weight file, failing closed (exit `2`) whenever a download is incomplete. Read the full beginner guide in [`docs/ELI5.md`](docs/ELI5.md).
 
-**New here?** Read [`docs/ELI5.md`](docs/ELI5.md) first — the whole thing explained in plain words, no jargon.
+Completeness-aware baseline and verify gate for local model stores. Stdlib-only. It proves shard completeness from the index, records a SHA-256 per weight file, and delegates structural hashing to a **pinned** `weightprobe` build.
 
 **Why it exists.** `weightprobe hash` returns a plausible digest for a snapshot holding 2 of 48 shards, for an empty directory, and for diffusers repos whose weights sit in `transformer/`/`vae/`. A digest is therefore not a baseline. `mit` proves completeness from `model.safetensors.index.json` before it records anything, and fails closed when it cannot.
 
@@ -98,3 +102,8 @@ PYTHONPATH=src python3 -m pytest -q
 ```
 
 The digest engine is stubbed in tests: they assert the gate's logic (what counts as verifiable, 1 vs 2), not weightprobe's hashing. Run `mit scan` on a real directory for the integration check.
+
+## Related Security Projects
+
+- **[`sec-portfolio`](https://github.com/Mikehutu/sec-portfolio)** — 12 deterministic, offline-tested AI cybersecurity packages (log triage, MCP guard, auth broker, AST code auditor, enclave sealing, CI/CD gate, and more).
+- **[`agent-security-audit`](https://github.com/Mikehutu/agent-security-audit)** — Read-only host & AI-agent security scanner plus a global `.env` secret-file protection hook across 12+ coding agents.

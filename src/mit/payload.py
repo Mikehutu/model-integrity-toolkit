@@ -14,7 +14,7 @@ import hashlib
 import os
 from pathlib import Path
 
-WEIGHT_SUFFIXES = {".safetensors", ".gguf", ".onnx", ".bin", ".pt", ".pth"}
+WEIGHT_SUFFIXES = {".safetensors", ".gguf", ".onnx", ".onnx_data", ".bin", ".pt", ".pth", ".ckpt"}
 CHUNK = 4 * 1024 * 1024
 
 
@@ -27,6 +27,8 @@ def weight_files(root: str) -> list[Path]:
     keeps the walk cycle-safe. Broken symlinks are ignored.
     """
     root_path = Path(os.path.expanduser(root))
+    if root_path.is_file():
+        return [root_path]
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root_path, followlinks=False):
         dirnames[:] = [d for d in dirnames if d not in {".git", "__pycache__"}]
@@ -48,6 +50,8 @@ def hash_file(path: Path) -> str:
 def hash_files(root: str) -> dict[str, str]:
     """Map relative POSIX path → SHA-256 of the file bytes."""
     root_path = Path(os.path.expanduser(root))
+    if root_path.is_file():
+        return {root_path.name: hash_file(root_path)}
     return {path.relative_to(root_path).as_posix(): hash_file(path) for path in weight_files(root)}
 
 

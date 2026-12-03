@@ -36,7 +36,7 @@ def cmd_scan(args) -> int:
         **state.as_dict(),
         "digest": digest_value,
         "empty_digest_collision": collision,
-        "digest_valid": state.verifiable and not collision,
+        "digest_valid": bool(state.verifiable and digest_value and not collision),
         "payload_digest": payload_digest,
         "payload_files": len(payload_files),
         "flagged": inventory.get("n_files_flagged"),
@@ -60,7 +60,11 @@ def cmd_scan(args) -> int:
 
 
 def cmd_baseline(args) -> int:
-    data = bl.load(args.store)
+    try:
+        data = bl.load(args.store)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"UNVERIFIABLE corrupt store {args.store}: {exc}", file=sys.stderr)
+        return 2
     host = _host(args.host)
     results = []
     worst = 0
@@ -96,8 +100,43 @@ def cmd_baseline(args) -> int:
 
 
 def cmd_verify(args) -> int:
-    state = completeness.inspect(args.path)
     host = _host(args.host)
+    target_path = os.path.abspath(os.path.expanduser(args.path))
+
+    # Non-HF artifacts (gguf, onnx, fileset, diffusers) recorded by `mit audit` can be
+    # verified against --store using the format adapter recorded in the baseline entry.
+    if args.store and not args.against:
+        try:
+            data = bl.load(args.store)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"UNVERIFIABLE corrupt store {args.store}: {exc}", file=sys.stderr)
+            return 2
+        entry = bl.find(data, host, target_path, None, None)
+        if entry and entry.get("format") and entry.get("format") != "hf":
+            fmt = entry["format"]
+            result = audit_mod.inspect_artifact(target_path, fmt, args.weightprobe)
+            if not result.get("digest_valid"):
+                print(f"UNVERIFIABLE {result.get('status')}: {target_path}", file=sys.stderr)
+                return 2
+            if entry.get("digest") != result.get("digest"):
+                print(
+                    f"MISMATCH recorded {entry.get('digest')} != live {result.get('digest')}",
+                    file=sys.stderr,
+                )
+                return 1
+            recorded_payload = entry.get("payload")
+            if recorded_payload:
+                live_payload = payload_mod.hash_files(target_path)
+                payload_ok, payload_changes = payload_mod.compare(
+                    recorded_payload.get("files") or {}, live_payload
+                )
+                if not payload_ok:
+                    print(f"MISMATCH payload: {payload_changes}", file=sys.stderr)
+                    return 1
+            print(f"MATCH {result.get('digest')}  {target_path} ({fmt})")
+            return 0
+
+    state = completeness.inspect(args.path)
 
     if not state.verifiable:
         print(f"UNVERIFIABLE {state.status}: {state.path} "
@@ -118,6 +157,9 @@ def cmd_verify(args) -> int:
             print(f"UNVERIFIABLE baseline {other.status}: {args.against}", file=sys.stderr)
             return 2
         other_digest = digest.hash_dir(other.path, args.weightprobe)
+        if not other_digest or other_digest == digest.empty_digest(args.weightprobe):
+            print(f"UNVERIFIABLE baseline digest unreadable: {args.against}", file=sys.stderr)
+            return 2
         live_payload = payload_mod.hash_files(state.path)
         other_payload = payload_mod.hash_files(other.path)
         payload_ok, payload_changes = payload_mod.compare(other_payload, live_payload)
@@ -138,7 +180,11 @@ def cmd_verify(args) -> int:
     if not args.store:
         print("verify needs --store or --against", file=sys.stderr)
         return 2
-    data = bl.load(args.store)
+    try:
+        data = bl.load(args.store)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"UNVERIFIABLE corrupt store {args.store}: {exc}", file=sys.stderr)
+        return 2
     entry = bl.find(data, host, state.path, state.repo, state.sha)
     if not entry:
         print(f"UNVERIFIABLE no baseline recorded for {state.path}", file=sys.stderr)
@@ -164,7 +210,11 @@ def cmd_verify(args) -> int:
 
 
 def cmd_report(args) -> int:
-    data = bl.load(args.store)
+    try:
+        data = bl.load(args.store)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"UNVERIFIABLE corrupt store {args.store}: {exc}", file=sys.stderr)
+        return 2
     print(bl.to_markdown(data))
     return 0
 
@@ -173,7 +223,11 @@ def cmd_audit(args) -> int:
     host = _host(args.host)
     artifacts = list(audit_mod.discover(args.roots, include_onnx=args.include_onnx,
                                        exclude=tuple(args.exclude)))
-    data = bl.load(args.store)
+    try:
+        data = bl.load(args.store)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"UNVERIFIABLE corrupt store {args.store}: {exc}", file=sys.stderr)
+        return 2
     rows = []
     recorded = 0
     for path, fmt in artifacts:
@@ -192,7 +246,7 @@ def cmd_audit(args) -> int:
         rows.append(row)
         if row["digest_valid"]:
             payload_record = None
-            if args.payload:
+            if not getattr(args, "no_payload", False):
                 files = payload_mod.hash_files(row["path"])
                 payload_record = {
                     "kind": "sha256-files",
@@ -212,8 +266,16 @@ def cmd_audit(args) -> int:
 
     markdown = audit_mod.to_markdown(host, rows, recorded)
     if args.report:
-        with open(os.path.expanduser(args.report), "w", encoding="utf-8") as handle:
-            handle.write(markdown)
+        report_path = os.path.expanduser(args.report)
+        try:
+            parent = os.path.dirname(report_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(report_path, "w", encoding="utf-8") as handle:
+                handle.write(markdown)
+        except OSError as exc:
+            print(f"ERROR cannot write report {args.report}: {exc}", file=sys.stderr)
+            return 2
 
     if args.json:
         print(json.dumps({"host": host, "recorded": recorded, "rows": rows}, indent=1))
@@ -265,7 +327,9 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--host", default=None)
     audit.add_argument("--include-onnx", action="store_true")
     audit.add_argument("--payload", action="store_true",
-                       help="also hash weight bytes (SHA-256 per file); slower on large caches")
+                       help="hash weight bytes (enabled by default; kept for compatibility)")
+    audit.add_argument("--no-payload", action="store_true",
+                       help="skip per-file SHA-256 payload hashing (structural digest only)")
     audit.add_argument("--exclude", action="append", default=[])
     audit.add_argument("--strict", action="store_true")
     audit.add_argument("--json", action="store_true")

@@ -45,6 +45,35 @@ def _repo_and_sha(path: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _declared_index_shards(snapshot: str) -> tuple[int | None, set[str] | None]:
+    """Return ``(expected_count, declared_filenames)`` from ``*.index.json`` if present.
+
+    Returns ``(-1, None)`` when an index file exists but is unreadable, corrupt,
+    or declares an empty/malformed ``weight_map`` (fail-closed).
+    """
+    try:
+        entries = sorted(os.listdir(snapshot))
+    except OSError:
+        return -1, None
+    indexes = [os.path.join(snapshot, name) for name in entries if name.endswith(".index.json")]
+    if not indexes:
+        return None, None
+    try:
+        with open(indexes[0], "r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+        if not isinstance(raw, dict):
+            return -1, None
+        weight_map = raw.get("weight_map")
+        if not isinstance(weight_map, dict) or not weight_map:
+            return -1, None
+        values = {v for v in weight_map.values() if isinstance(v, str) and v.strip()}
+        if len(values) == 0 or len(values) != len(set(weight_map.values())):
+            return -1, None
+        return len(values), values
+    except Exception:
+        return -1, None
+
+
 def expected_shards(snapshot: str) -> int | None:
     """Shard count declared by the index, else inferred from shard filenames.
 
@@ -52,19 +81,19 @@ def expected_shards(snapshot: str) -> int | None:
     declare the total (`model-00001-of-00039.safetensors`), so completeness can
     be proven without trusting "the folder has weights".
     """
-    indexes = glob.glob(os.path.join(snapshot, "*.index.json"))
-    if indexes:
-        try:
-            with open(indexes[0], "r", encoding="utf-8") as handle:
-                weight_map = json.load(handle).get("weight_map", {})
-            return len(set(weight_map.values()))
-        except Exception:
-            return -1
+    index_count, _ = _declared_index_shards(snapshot)
+    if index_count is not None:
+        return index_count
+    try:
+        entries = os.listdir(snapshot)
+    except OSError:
+        return -1
     totals = set()
-    for path in glob.glob(os.path.join(snapshot, "model-*-of-*.safetensors")):
-        match = re.search(r"-of-(\d+)\.safetensors$", os.path.basename(path))
-        if match:
-            totals.add(int(match.group(1)))
+    for name in entries:
+        if name.startswith("model-") and name.endswith(".safetensors"):
+            match = re.search(r"-of-(\d+)\.safetensors$", name)
+            if match:
+                totals.add(int(match.group(1)))
     return max(totals) if totals else None
 
 
@@ -76,6 +105,8 @@ def inspect(snapshot: str) -> SnapshotState:
     for root, _, files in os.walk(snapshot):
         for name in files:
             full = os.path.join(root, name)
+            if not os.path.isfile(full):
+                continue
             if name.endswith(".safetensors"):
                 present.append(os.path.relpath(full, snapshot))
             try:
@@ -83,13 +114,21 @@ def inspect(snapshot: str) -> SnapshotState:
             except OSError:
                 pass
 
-    expected = expected_shards(snapshot)
+    index_count, declared_names = _declared_index_shards(snapshot)
+    expected = index_count if index_count is not None else expected_shards(snapshot)
     nested = any(os.sep in item for item in present)
-    top_level = bool(present) and not nested
+    present_set = set(present)
+    missing_declared = bool(
+        declared_names is not None and not declared_names.issubset(present_set)
+    )
 
     if not present:
         status = NO_WEIGHTS
-    elif expected is not None and expected >= 0 and len(present) < expected:
+    elif expected is not None and expected <= 0:
+        status = INCOMPLETE
+    elif missing_declared:
+        status = INCOMPLETE
+    elif expected is not None and len(present) < expected:
         status = INCOMPLETE
     elif expected is None and len(present) > 1:
         status = NESTED_LAYOUT

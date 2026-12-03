@@ -35,6 +35,18 @@ def _references(path: str) -> list[str]:
     return cleaned
 
 
+def _safe_external_path(base: str, name: str) -> str | None:
+    """Resolve ``name`` relative to ``base``, rejecting traversal outside ``base``."""
+    base_real = os.path.realpath(base)
+    candidate = os.path.realpath(os.path.join(base_real, name))
+    try:
+        if os.path.commonpath([base_real, candidate]) != base_real:
+            return None
+    except ValueError:
+        return None
+    return candidate
+
+
 def inspect(path: str) -> dict:
     try:
         size = os.path.getsize(path)
@@ -57,14 +69,22 @@ def inspect(path: str) -> dict:
         }
 
     base = os.path.dirname(os.path.abspath(path))
-    missing = [name for name in refs if not os.path.exists(os.path.join(base, name))]
-    status = "INCOMPLETE" if missing else "BASELINE"
+    unsafe: list[str] = []
+    missing: list[str] = []
+    for name in refs:
+        resolved = _safe_external_path(base, name)
+        if resolved is None:
+            unsafe.append(name)
+        elif not os.path.isfile(resolved):
+            missing.append(name)
+    status = "INCOMPLETE" if (missing or unsafe) else "BASELINE"
     return {
         "format": "onnx", "status": status, "bytes": size,
         "proof": {
             "kind": "onnx-heuristic",
             "external_files": refs,
             "missing_external": missing,
+            "unsafe_external": unsafe,
             "note": "external-data references found by byte scan, not protobuf parse",
         },
     }
@@ -75,4 +95,14 @@ def digest(path: str) -> str:
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(CHUNK), b""):
             hasher.update(block)
+    base = os.path.dirname(os.path.abspath(path))
+    for name in sorted(_references(path)):
+        resolved = _safe_external_path(base, name)
+        if resolved is not None and os.path.isfile(resolved):
+            hasher.update(b"\0external:")
+            hasher.update(name.encode("utf-8"))
+            hasher.update(b"\0")
+            with open(resolved, "rb") as ext_handle:
+                for block in iter(lambda: ext_handle.read(CHUNK), b""):
+                    hasher.update(block)
     return f"sha256:{hasher.hexdigest()}"

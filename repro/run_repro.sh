@@ -14,8 +14,13 @@ trap 'rm -rf "$WORK"' EXIT
 PY="${PYTHON:-python3}"
 
 echo "[1/5] pinned hashing engine"
-"$PY" -m venv "$WORK/wp"
-"$WORK/wp/bin/pip" install -q --disable-pip-version-check "weightprobe==0.4.0"
+if command -v uv >/dev/null 2>&1; then
+  uv venv --quiet --python "$PY" "$WORK/wp"
+  uv pip install --quiet --python "$WORK/wp/bin/python" "weightprobe==0.4.0"
+else
+  "$PY" -m venv "$WORK/wp"
+  "$WORK/wp/bin/pip" install -q --disable-pip-version-check "weightprobe==0.4.0"
+fi
 WP="$WORK/wp/bin/weightprobe"
 "$WP" --version
 

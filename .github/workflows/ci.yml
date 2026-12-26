@@ -2,31 +2,39 @@ name: ci
 
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  tests:
+  verify:
+    name: Unit tests (3.10, 3.12) & weightprobe repro
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.10", "3.12"]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Install test runner
-        run: pip install pytest
-      - name: Unit tests
-        run: PYTHONPATH=src python -m pytest -q
-
-  repro:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+          enable-cache: true
+          prune-cache: false
+      - name: Unit tests across Python 3.10 and 3.12
+        run: |
+          for py in 3.10 3.12; do
+            echo "=== Python $py ==="
+            PYTHONPATH=src uv run --python "$py" --with pytest python -m pytest -q
+          done
       - name: Reproduce the weightprobe 0.4.0 blind spots
         run: bash repro/run_repro.sh
